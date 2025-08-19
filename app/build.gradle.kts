@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.httpcamtrigger"
-    compileSdk = 35
+    namespace = "com.stocki.httpcamtrigger"
+    compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.httpcamtrigger"
+        applicationId = "com.stocki.httpcamtrigger"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 
@@ -48,6 +48,10 @@ dependencies {
 
     // Async HTTP Server
     implementation("com.koushikdutta.async:androidasync:2.2.1")
+
+    //REST Api
+    implementation("io.ktor:ktor-server-core:2.3.9")
+    implementation("io.ktor:ktor-server-cio:2.3.9")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
