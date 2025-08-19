@@ -1,8 +1,12 @@
 package com.stocki.httpcamtrigger
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -15,7 +19,8 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
-import androidx.core.app.ActivityCompat
+import androidx.camera.video.VideoRecordEvent
+
 import androidx.core.content.ContextCompat
 import com.koushikdutta.async.http.server.AsyncHttpServer
 import com.koushikdutta.async.http.server.HttpServerRequestCallback
@@ -96,9 +101,17 @@ class MainActivity : ComponentActivity() {
             takePhoto(response)
         })
 
-        server.post("/video", HttpServerRequestCallback { _, response ->
+        server.post("/video/toggle", HttpServerRequestCallback { _, response ->
             if (recording == null) {
-                takeVideo(response)
+                startVideo(response)
+            } else {
+                stopVideo(response)
+            }
+        })
+
+        server.post("/video/fixedduration", HttpServerRequestCallback { _, response ->
+            if (recording == null) {
+                takeFixedDurationVideo(response)
             } else {
                 stopVideo(response)
             }
@@ -143,7 +156,7 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun takeVideo(response: AsyncHttpServerResponse) {
+    private fun startVideo(response: AsyncHttpServerResponse) {
         val videoFile = File(
             externalMediaDirs.first(),
             SimpleDateFormat("yyyy-MM-dd-HH-mm-ss-SSS", Locale.GERMANY)
@@ -159,29 +172,64 @@ class MainActivity : ComponentActivity() {
             })
             .build()
 
+        // Ensure there's no active recording from a previous attempt that wasn't stopped
+        if (recording != null) {
+            Log.w("CameraX", "takeVideo called while a recording might still be active. Stopping previous.")
+            recording?.stop()
+            recording = null
+        }
+
         recording = videoCapture.output
             .prepareRecording(this, outputOptions)
+            .apply {
+                // If you need to enable audio, uncomment the following line and ensure
+                // you have the RECORD_AUDIO permission requested and granted.
+                // withAudioEnabled()
+            }
             .start(ContextCompat.getMainExecutor(this)) { recordEvent ->
                 when (recordEvent) {
                     is androidx.camera.video.VideoRecordEvent.Start -> {
                         Toast.makeText(applicationContext, "Videoaufnahme gestartet", Toast.LENGTH_SHORT).show()
                         Log.d("CameraX", "Videoaufnahme gestartet: ${videoFile.absolutePath}")
                         response.send("Videoaufnahme gestartet: ${videoFile.name}")
+
+                        // --- Automatically stop recording after 10 seconds ---
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            // Check if this specific recording is still active
+                            // This check is important if a new recording was started quickly
+                            // and this delayed task is for an older, already stopped recording.
+                            if (recording != null && recordEvent.recordingStats.numBytesRecorded >= 0 /* Check if it actually started */) {
+                                Log.i("CameraX", "Automatisch Videoaufnahme nach 10 Sekunden gestoppt.")
+                                Toast.makeText(applicationContext, "Videoaufnahme automatisch nach 10s gestoppt", Toast.LENGTH_SHORT).show()
+                                recording?.stop() // This will trigger the Finalize event
+                                // recording = null; // Let the Finalize event handle setting recording to null on success
+                            }
+                        }, 10000) // 10000 milliseconds = 10 seconds
+                        // --- End of automatic stop ---
                     }
                     is androidx.camera.video.VideoRecordEvent.Finalize -> {
                         if (!recordEvent.hasError()) {
                             Toast.makeText(applicationContext, "Video gespeichert: ${recordEvent.outputResults.outputUri}", Toast.LENGTH_SHORT).show()
                             Log.d("CameraX", "Video gespeichert: ${recordEvent.outputResults.outputUri}")
+                            // Optionally, send another HTTP response or log that it was auto-stopped if you want to distinguish
                         } else {
-                            recording?.close()
-                            recording = null
-                            Log.e("CameraX", "Videoaufnahme fehlgeschlagen: ${recordEvent.error}")
-                            Toast.makeText(applicationContext, "Fehler bei der Videoaufnahme", Toast.LENGTH_SHORT).show()
+                            // If an error occurred (even during auto-stop), log it
+                            Log.e("CameraX", "Videoaufnahme fehlgeschlagen: ${recordEvent.error}, Output URI: ${recordEvent.outputResults.outputUri}")
+                            Toast.makeText(applicationContext, "Fehler bei der Videoaufnahme: ${recordEvent.error}", Toast.LENGTH_LONG).show()
                         }
+                        // Always clear the recording session on finalize
+                        recording?.close() // Ensure resources are released
+                        recording = null
+                    }
+                    is androidx.camera.video.VideoRecordEvent.Status -> {
+                        // You can log ongoing recording status if needed
+                        // val stats = recordEvent.recordingStats
+                        // Log.d("CameraX", "Recording: ${stats.numBytesRecorded} bytes, ${stats.recordedDurationNanos / 1_000_000_000.0} seconds")
                     }
                 }
             }
     }
+
 
     private fun stopVideo(response: AsyncHttpServerResponse) {
         recording?.stop()
@@ -190,6 +238,69 @@ class MainActivity : ComponentActivity() {
         Log.d("CameraX", "Videoaufnahme gestoppt")
         Toast.makeText(applicationContext, "Videoaufnahme gestoppt", Toast.LENGTH_SHORT).show()
     }
+
+
+    private fun takeFixedDurationVideo(response: AsyncHttpServerResponse) {
+        val videoFile = File(
+            externalMediaDirs.first(),
+            SimpleDateFormat("yyyy-MM-dd-HH-mm-ss-SSS", Locale.GERMANY).format(System.currentTimeMillis()) + ".mp4"
+        )
+
+        val outputOptions = MediaStoreOutputOptions.Builder(
+            contentResolver,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        )
+            .setContentValues(ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, videoFile.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4") // Set MIME type
+            })
+            .build()
+
+        if (recording != null) {
+            Log.w("CameraX", "takeVideo called while a recording might still be active. Stopping previous.")
+            recording?.stop()
+            recording = null
+        }
+
+        recording = videoCapture.output
+            .prepareRecording(this, outputOptions)
+            .apply {
+                // Uncomment if audio is needed
+                // withAudioEnabled()
+            }
+            .start(ContextCompat.getMainExecutor(this)) { recordEvent ->
+                when (recordEvent) {
+                    is VideoRecordEvent.Start -> {
+                        Toast.makeText(applicationContext, "Videoaufnahme gestartet", Toast.LENGTH_SHORT).show()
+                        Log.d("CameraX", "Videoaufnahme gestartet: ${videoFile.absolutePath}")
+                        response.send("Videoaufnahme gestartet: ${videoFile.name}")
+
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            if (recording != null && recordEvent.recordingStats.numBytesRecorded >= 0) {
+                                Log.i("CameraX", "Automatisch Videoaufnahme nach 10 Sekunden gestoppt.")
+                                Toast.makeText(applicationContext, "Videoaufnahme automatisch nach 10s gestoppt", Toast.LENGTH_SHORT).show()
+                                recording?.stop()
+                            }
+                        }, 10000)
+                    }
+                    is VideoRecordEvent.Finalize -> {
+                        if (!recordEvent.hasError()) {
+                            Toast.makeText(applicationContext, "Video gespeichert: ${recordEvent.outputResults.outputUri}", Toast.LENGTH_SHORT).show()
+                            Log.d("CameraX", "Video gespeichert: ${recordEvent.outputResults.outputUri}")
+                        } else {
+                            Log.e("CameraX", "Videoaufnahme fehlgeschlagen: ${recordEvent.error}, Output URI: ${recordEvent.outputResults.outputUri}")
+                            Toast.makeText(applicationContext, "Fehler bei der Videoaufnahme: ${recordEvent.error}", Toast.LENGTH_LONG).show()
+                        }
+                        recording?.close()
+                        recording = null
+                    }
+                    is VideoRecordEvent.Status -> {
+                        // Optional: Log ongoing recording status
+                    }
+                }
+            }
+    }
+
 
     override fun onDestroy() {
         super.onDestroy()
