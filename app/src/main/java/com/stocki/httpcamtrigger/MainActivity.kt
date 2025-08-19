@@ -2,6 +2,7 @@ package com.stocki.httpcamtrigger
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -27,12 +28,34 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+/* api 21 support */
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executor
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var imageCapture: ImageCapture
     private lateinit var videoCapture: VideoCapture<Recorder>
     private var recording: androidx.camera.video.Recording? = null
     private lateinit var cameraExecutor: ExecutorService
+
+    private fun getMainThreadExecutor(): Executor {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { // P is API 28
+            ContextCompat.getMainExecutor(this)
+        } else {
+            HandlerExecutor()
+        }
+    }
+
+    // Helper class for older APIs
+    private class HandlerExecutor : Executor {
+        private val handler = Handler(Looper.getMainLooper())
+        override fun execute(command: Runnable) {
+            handler.post(command)
+        }
+    }
+    }
 
     private val requestPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted: Boolean ->
