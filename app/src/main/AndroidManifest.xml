@@ -4,8 +4,14 @@
     package="com.stocki.httpcamtrigger">
 
     <!-- Permissions -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="true" />
+
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
 
     <application
         android:allowBackup="true"
@@ -17,7 +23,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.HttpCamTrigger"
         android:usesCleartextTraffic="true"
-        tools:targetApi="31">
+        tools:targetApi="33">
 
         <activity android:name=".MainActivity"
             android:exported="true">

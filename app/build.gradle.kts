@@ -5,12 +5,11 @@ plugins {
 
 android {
     namespace = "com.stocki.httpcamtrigger"
-    compileSdk = 36
-
+    compileSdk = 34
     defaultConfig {
         applicationId = "com.stocki.httpcamtrigger"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 33
         versionCode = 1
         versionName = "1.0"
 
